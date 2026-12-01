@@ -55,10 +55,24 @@ Participants can change their own name, photo, note and gifts after signing in.
 - **Lockout:** after 5 wrong PINs, that participant is locked out for 10 minutes. After 5 wrong admin passwords, the admin page is locked for 15 minutes.
 - **Visibility:** anyone with the site's address can see names, notes and gift ideas, so share the address only inside the team.
 
-## Deploy
+## Deploy on Vercel (from GitHub)
 
-Run `npm run build` and upload `dist/` to any static host. Set the same `VITE_*` variables in the host's settings.
-The host must serve `index.html` for every path. `vercel.json` (Vercel) and `public/_redirects` (Netlify) already do this.
+1. On <https://vercel.com/new>, import the GitHub repository. Vercel detects Vite automatically: the build command is `npm run build` and the output folder is `dist`.
+2. Before clicking **Deploy**, open **Environment Variables** and add:
+
+   | Name | Value |
+   |---|---|
+   | `VITE_SUPABASE_URL` | `https://<your-project>.supabase.co` |
+   | `VITE_SUPABASE_ANON_KEY` | the **publishable** (`sb_publishable_…`) or legacy **anon** key, never `sb_secret_…` |
+   | `VITE_DEMO` | `false` |
+   | `VITE_EVENT_DATE` | `2026-12-21T18:00:00+04:00` (optional) |
+
+3. Click **Deploy**. Every `git push` to `main` redeploys automatically.
+
+`VITE_*` values are built into the site, so after changing one in Vercel you need to redeploy: **Deployments → ⋯ → Redeploy**.
+`vercel.json` already sends every path to `index.html`, so links like `/w/…`, `/me` and `/admin` work.
+
+Other static hosts work too: run `npm run build`, upload `dist/` and set the same variables. `public/_redirects` handles routing on Netlify.
 
 ## Start fresh next year
 

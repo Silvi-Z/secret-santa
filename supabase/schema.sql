@@ -61,6 +61,11 @@ create policy "items are readable"
   on public.wishlist_items for select to anon, authenticated using (true);
 
 -- No insert/update/delete policies: direct writes are rejected.
+-- Explicit privileges too (newer Supabase projects no longer grant these by default):
+-- the public API may only READ these two tables; all writes go through the functions below.
+grant usage on schema public to anon, authenticated;
+grant select on public.participants, public.wishlist_items to anon, authenticated;
+revoke insert, update, delete, truncate on public.participants, public.wishlist_items from anon, authenticated;
 
 -- ---------------------------------------------------------------------
 -- Private tables (no policies → invisible to the public API)
