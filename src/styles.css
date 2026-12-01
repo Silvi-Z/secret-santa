@@ -16,6 +16,9 @@
   --navy: #0a1272;
   --white: #ffffff;
   --warm: #fff1c9;
+  --ok: #138a52;
+  --ok-soft: #e4f6ec;
+  --ok-line: #a9dfc2;
 
   --ink: #0a1272;
   --ink-soft: #5b5f78;
@@ -1144,8 +1147,10 @@ main {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
   font-size: 0.74rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ink-soft);
 }
 
@@ -1157,11 +1162,12 @@ main {
 }
 
 .status--done {
-  color: var(--blue);
+  background: var(--ok-soft);
+  color: var(--ok);
 }
 
 .status--done .status__dot {
-  background: var(--blue);
+  background: var(--ok);
 }
 
 .status--done .status__dot::after {
@@ -1169,12 +1175,82 @@ main {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--ok);
   animation: ping 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
+.status--pending {
+  background: var(--mist);
+  font-weight: 500;
+}
+
 .status--pending .status__dot {
-  border: 1.5px solid var(--lav);
+  border: 1.5px dashed var(--ink-soft);
+}
+
+/* Completed participant card */
+.person--done {
+  border-color: var(--ok-line);
+  background: linear-gradient(180deg, var(--ok-soft) 0%, var(--white) 55%);
+}
+
+.person--done::before {
+  background: var(--ok);
+  scale: 1 1;
+}
+
+.person--done .person__ring::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--ok);
+}
+
+.person__ribbon {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--ok);
+  color: var(--white);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.check-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 3px solid var(--white);
+  background: var(--ok);
+  color: var(--white);
+  animation: badge-pop 0.5s var(--ease) both;
+}
+
+@keyframes badge-pop {
+  from {
+    scale: 0;
+  }
+  70% {
+    scale: 1.2;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+.admin-row--done {
+  border-color: var(--ok-line);
+  box-shadow: inset 4px 0 0 var(--ok);
 }
 
 /* ---------------------------------------------------------------------

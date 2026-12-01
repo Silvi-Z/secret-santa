@@ -5,6 +5,7 @@ import { GiftStack } from '../components/Decor'
 import { Bokeh, Garland } from '../components/Garland'
 import { Snowfall } from '../components/Snowfall'
 import * as api from '../lib/api'
+import { isComplete } from '../lib/status'
 import { useSession } from '../lib/session'
 import { isConfigured } from '../lib/supabase'
 import { useAsync } from '../lib/useAsync'
@@ -45,7 +46,7 @@ export function HomePage() {
   const { session } = useSession()
   const people = useAsync(() => (isConfigured ? api.listParticipants() : Promise.resolve([])), [])
   const list = people.data ?? []
-  const ready = list.filter((p) => p.item_count > 0).length
+  const ready = list.filter(isComplete).length
 
   return (
     <>

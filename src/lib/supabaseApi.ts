@@ -32,15 +32,20 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 // ---------- Reads (public) ----------
 
 export async function listParticipants(): Promise<ParticipantSummary[]> {
-  const { data, error } = await db()
-    .from('participants')
-    .select(`${PUBLIC_COLUMNS}, wishlist_items(count)`)
-    .order('name')
-  if (error) throw toAppError(error)
-  return (data ?? []).map((row) => {
-    const { wishlist_items, ...p } = row as Participant & { wishlist_items: { count: number }[] }
-    return { ...p, item_count: wishlist_items?.[0]?.count ?? 0 }
-  })
+  // Two plain queries, counted here. (Embedded `wishlist_items(count)` depends on the
+  // PostgREST version/settings and can silently come back as 0.)
+  const [people, items] = await Promise.all([
+    db().from('participants').select(PUBLIC_COLUMNS).order('name'),
+    db().from('wishlist_items').select('participant_id'),
+  ])
+  if (people.error) throw toAppError(people.error)
+  if (items.error) throw toAppError(items.error)
+  const counts = new Map<string, number>()
+  for (const row of items.data ?? []) {
+    const id = (row as { participant_id: string }).participant_id
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return ((people.data ?? []) as Participant[]).map((p) => ({ ...p, item_count: counts.get(p.id) ?? 0 }))
 }
 
 export async function getParticipant(id: string): Promise<Participant | null> {

@@ -4,6 +4,7 @@ import { Avatar } from '../components/Avatar'
 import { Divider } from '../components/Decor'
 import { EmptyState, ErrorState, Loader } from '../components/States'
 import * as api from '../lib/api'
+import { completeLabel, isComplete } from '../lib/status'
 import { useSession } from '../lib/session'
 import { useAsync } from '../lib/useAsync'
 
@@ -50,13 +51,15 @@ export function ParticipantsPage() {
         ) : (
           <ul className="people">
             {list.map((p, i) => {
-              const done = p.item_count > 0
+              const done = isComplete(p)
               const mine = session?.id === p.id
               return (
                 <li key={p.id} data-reveal="scale" style={{ '--i': i % 4 } as CSSProperties}>
-                  <Link to={`/w/${p.id}`} className="person">
+                  <Link to={`/w/${p.id}`} className={`person${done ? ' person--done' : ''}`}>
+                    {done && <span className="person__ribbon">Պատրաստ է</span>}
                     <span className="person__ring">
                       <Avatar name={p.name} size="lg" />
+                      {done && <CheckBadge />}
                     </span>
                     <span className="person__name">
                       {p.name}
@@ -64,7 +67,7 @@ export function ParticipantsPage() {
                     </span>
                     <span className={`status ${done ? 'status--done' : 'status--pending'}`}>
                       <span className="status__dot" aria-hidden="true" />
-                      {done ? `Wishlist-ը պատրաստ է · ${p.item_count}` : 'Դեռ լրացնում է'}
+                      {done ? completeLabel(p) : 'Դեռ լրացնում է'}
                     </span>
                   </Link>
                 </li>
@@ -74,5 +77,15 @@ export function ParticipantsPage() {
         )}
       </div>
     </section>
+  )
+}
+
+function CheckBadge() {
+  return (
+    <span className="check-badge" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5 12.5l4.5 4.5L19 7.5" />
+      </svg>
+    </span>
   )
 }

@@ -6,6 +6,7 @@ import { Field } from '../components/Field'
 import { Modal } from '../components/Modal'
 import { EmptyState, ErrorState, FormMessage, Loader } from '../components/States'
 import * as api from '../lib/api'
+import { completeLabel, isComplete } from '../lib/status'
 import { sparkleBurst } from '../lib/sparkle'
 import type { ParticipantSummary } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
@@ -166,7 +167,7 @@ function AdminPanel({ token, onExpired, onSignOut }: { token: string; onExpired:
   }
 
   const list = data ?? []
-  const ready = list.filter((p) => p.item_count > 0).length
+  const ready = list.filter(isComplete).length
 
   return (
     <div className="admin">
@@ -196,15 +197,15 @@ function AdminPanel({ token, onExpired, onSignOut }: { token: string; onExpired:
       ) : (
         <ul className="admin-list">
           {list.map((p, i) => (
-            <li key={p.id} className="admin-row" data-reveal style={{ '--i': i % 6 } as CSSProperties}>
+            <li key={p.id} className={`admin-row${isComplete(p) ? ' admin-row--done' : ''}`} data-reveal style={{ '--i': i % 6 } as CSSProperties}>
               <Avatar name={p.name} size="sm" />
               <div className="admin-row__info">
                 <Link to={`/w/${p.id}`} className="admin-row__name">
                   {p.name}
                 </Link>
-                <span className={`status ${p.item_count > 0 ? 'status--done' : 'status--pending'}`}>
+                <span className={`status ${isComplete(p) ? 'status--done' : 'status--pending'}`}>
                   <span className="status__dot" aria-hidden="true" />
-                  {p.item_count > 0 ? `${p.item_count} նվեր` : 'Դեռ դատարկ է'}
+                  {isComplete(p) ? completeLabel(p) : 'Դեռ դատարկ է'}
                 </span>
               </div>
               <div className="admin-row__actions">
