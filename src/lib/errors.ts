@@ -12,6 +12,11 @@ export const MESSAGES: Record<string, string> = {
   WRONG_PASSWORD: 'Գաղտնաբառը սխալ է։',
   ADMIN_NOT_SET: 'Ադմինի գաղտնաբառը դեռ սահմանված չէ։ Տես README-ի «Admin» բաժինը։',
   ADMIN_AUTH: 'Ադմինի մուտքի ժամկետն անցել է։ Մուտք գործիր նորից։',
+  INVALID_MESSAGE: 'Հաղորդագրությունը պետք է լինի 1–1000 նիշ։',
+  CHAT_FULL: 'Այս զրույցում արդեն շատ հաղորդագրություններ կան։',
+  SELF_CHAT: 'Չես կարող գրել ինքդ քեզ։',
+  NO_SUCH_CHAT: 'Զրույցը չի գտնվել։',
+  SANTA_TAKEN: 'Դու արդեն գրում ես քո թոռնիկին։ Սանտան կարող է գրել միայն մեկ մարդու։',
 }
 
 export function isAuthError(e: unknown) {

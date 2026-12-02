@@ -393,3 +393,218 @@ grant execute on function public.admin_logout(text)                            t
 grant execute on function public.admin_create_participant(text, text, text)    to anon, authenticated;
 grant execute on function public.admin_reset_pin(text, uuid, text)             to anon, authenticated;
 grant execute on function public.admin_delete_participant(text, uuid)          to anon, authenticated;
+
+-- =====================================================================
+--  Santa ↔ grandchild chat
+--
+--  * Any signed-in participant (a "Santa") can write to the owner of a
+--    wishlist (their "grandchild"). The thread is created by that first
+--    message; after that the grandchild can reply.
+--  * Only those two people can read the thread: both tables have RLS
+--    with NO policies, and every read goes through the functions below.
+--  * The grandchild never learns who their Santa is: nothing returned to
+--    them contains santa_id, only an opaque thread id.
+-- =====================================================================
+
+create table if not exists public.chat_threads (
+  id                  uuid primary key default gen_random_uuid(),
+  santa_id            uuid not null references public.participants(id) on delete cascade,
+  grandchild_id       uuid not null references public.participants(id) on delete cascade,
+  santa_read_at       timestamptz not null default now(),
+  grandchild_read_at  timestamptz not null default 'epoch',
+  created_at          timestamptz not null default now(),
+  unique (santa_id, grandchild_id),
+  check (santa_id <> grandchild_id)
+);
+
+create index if not exists chat_threads_grandchild_idx on public.chat_threads (grandchild_id);
+
+-- A Santa writes to exactly one grandchild. (Skipped, with a notice, if old
+-- data already breaks the rule; santa_send_message still enforces it.)
+do $$
+begin
+  if exists (select 1 from public.chat_threads group by santa_id having count(*) > 1) then
+    raise notice 'Some Santas already write to several people; index chat_threads_one_per_santa not created.';
+  else
+    create unique index if not exists chat_threads_one_per_santa on public.chat_threads (santa_id);
+  end if;
+end $$;
+
+create table if not exists public.chat_messages (
+  id          uuid primary key default gen_random_uuid(),
+  thread_id   uuid not null references public.chat_threads(id) on delete cascade,
+  from_santa  boolean not null,
+  body        text not null check (char_length(btrim(body)) between 1 and 1000),
+  created_at  timestamptz not null default now()
+);
+
+create index if not exists chat_messages_thread_idx on public.chat_messages (thread_id, created_at);
+
+alter table public.chat_threads  enable row level security;
+alter table public.chat_messages enable row level security;
+revoke all on public.chat_threads  from anon, authenticated;
+revoke all on public.chat_messages from anon, authenticated;
+
+-- Messages of one thread; `mine` is relative to the caller's side.
+create or replace function public._chat_json(p_thread uuid, p_as_santa boolean)
+returns json
+language sql stable security definer set search_path = public as $$
+  select coalesce(
+    json_agg(json_build_object(
+      'id', m.id, 'mine', m.from_santa = p_as_santa, 'body', m.body, 'created_at', m.created_at
+    ) order by m.created_at, m.id),
+    '[]'::json)
+  from chat_messages m
+  where m.thread_id = p_thread
+$$;
+
+create or replace function public._chat_insert(p_thread uuid, p_from_santa boolean, p_body text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_body text := btrim(coalesce(p_body, ''));
+begin
+  if char_length(v_body) < 1 or char_length(v_body) > 1000 then
+    raise exception 'INVALID_MESSAGE' using errcode = '22023';
+  end if;
+  if (select count(*) from chat_messages where thread_id = p_thread) >= 500 then
+    raise exception 'CHAT_FULL' using errcode = '22023';
+  end if;
+  insert into chat_messages (thread_id, from_santa, body) values (p_thread, p_from_santa, v_body);
+  if p_from_santa then
+    update chat_threads set santa_read_at = now() where id = p_thread;
+  else
+    update chat_threads set grandchild_read_at = now() where id = p_thread;
+  end if;
+end $$;
+
+revoke all on function public._chat_json(uuid, boolean)         from public, anon, authenticated;
+revoke all on function public._chat_insert(uuid, boolean, text) from public, anon, authenticated;
+
+-- Santa side: the thread with one grandchild (empty until the Santa writes).
+create or replace function public.santa_chat(p_token text, p_grandchild uuid)
+returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_me uuid := _participant_for_token(p_token);
+  v_thread uuid;
+begin
+  update chat_threads set santa_read_at = now()
+   where santa_id = v_me and grandchild_id = p_grandchild
+  returning id into v_thread;
+  if v_thread is null then
+    return '[]'::json;
+  end if;
+  return _chat_json(v_thread, true);
+end $$;
+
+-- Santa writes; the first message opens the thread and fixes who the
+-- grandchild is. After that this Santa cannot write to anyone else.
+create or replace function public.santa_send_message(p_token text, p_grandchild uuid, p_body text)
+returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_me uuid := _participant_for_token(p_token);
+  v_thread uuid;
+begin
+  if p_grandchild = v_me then
+    raise exception 'SELF_CHAT' using errcode = '22023';
+  end if;
+  if not exists (select 1 from participants where id = p_grandchild) then
+    raise exception 'NOT_FOUND' using errcode = 'P0002';
+  end if;
+  if exists (select 1 from chat_threads where santa_id = v_me and grandchild_id <> p_grandchild) then
+    raise exception 'SANTA_TAKEN' using errcode = '22023';
+  end if;
+  begin
+    insert into chat_threads (santa_id, grandchild_id) values (v_me, p_grandchild)
+    on conflict (santa_id, grandchild_id) do update set santa_id = excluded.santa_id
+    returning id into v_thread;
+  exception when unique_violation then
+    -- Two first messages to different people at the same moment.
+    raise exception 'SANTA_TAKEN' using errcode = '22023';
+  end;
+  perform _chat_insert(v_thread, true, p_body);
+end $$;
+
+-- Grandchild side: read one thread a Santa opened with me.
+create or replace function public.grandchild_chat(p_token text, p_thread uuid)
+returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_me uuid := _participant_for_token(p_token);
+  v_thread uuid;
+begin
+  update chat_threads set grandchild_read_at = now()
+   where id = p_thread and grandchild_id = v_me
+  returning id into v_thread;
+  if v_thread is null then
+    raise exception 'NO_SUCH_CHAT' using errcode = 'P0002';
+  end if;
+  return _chat_json(v_thread, false);
+end $$;
+
+-- Grandchild replies (only inside a thread the Santa already opened).
+create or replace function public.grandchild_send_message(p_token text, p_thread uuid, p_body text)
+returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_me uuid := _participant_for_token(p_token);
+begin
+  if not exists (select 1 from chat_threads where id = p_thread and grandchild_id = v_me) then
+    raise exception 'NO_SUCH_CHAT' using errcode = 'P0002';
+  end if;
+  perform _chat_insert(p_thread, false, p_body);
+end $$;
+
+-- Overview of my threads in both roles, with unread counts.
+-- `santas`: Santas who wrote to me (anonymous). `grandchildren`: people I write to.
+create or replace function public.my_chats(p_token text)
+returns json
+language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_me uuid := _participant_for_token(p_token);
+begin
+  return json_build_object(
+    'santas', coalesce((
+      select json_agg(x order by x.started_at, x.thread_id) from (
+        select t.id as thread_id,
+               t.created_at as started_at,
+               (select count(*) from chat_messages m
+                 where m.thread_id = t.id and m.from_santa and m.created_at > t.grandchild_read_at) as unread,
+               l.body as last_body,
+               l.created_at as last_at,
+               not l.from_santa as last_mine
+          from chat_threads t
+          left join lateral (
+            select m.body, m.created_at, m.from_santa from chat_messages m
+             where m.thread_id = t.id order by m.created_at desc limit 1
+          ) l on true
+         where t.grandchild_id = v_me
+      ) x), '[]'::json),
+    'grandchildren', coalesce((
+      select json_agg(x order by x.last_at desc nulls last) from (
+        select p.id as grandchild_id,
+               p.name,
+               t.created_at as started_at,
+               (select count(*) from chat_messages m
+                 where m.thread_id = t.id and not m.from_santa and m.created_at > t.santa_read_at) as unread,
+               l.body as last_body,
+               l.created_at as last_at,
+               l.from_santa as last_mine
+          from chat_threads t
+          join participants p on p.id = t.grandchild_id
+          left join lateral (
+            select m.body, m.created_at, m.from_santa from chat_messages m
+             where m.thread_id = t.id order by m.created_at desc limit 1
+          ) l on true
+         where t.santa_id = v_me
+      ) x), '[]'::json)
+  );
+end $$;
+
+grant execute on function public.santa_chat(text, uuid)                    to anon, authenticated;
+grant execute on function public.santa_send_message(text, uuid, text)      to anon, authenticated;
+grant execute on function public.grandchild_chat(text, uuid)               to anon, authenticated;
+grant execute on function public.grandchild_send_message(text, uuid, text) to anon, authenticated;
+grant execute on function public.my_chats(text)                            to anon, authenticated;

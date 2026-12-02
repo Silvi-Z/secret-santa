@@ -28,6 +28,38 @@ export interface ItemInput {
   price: string
 }
 
+/** One chat message; `mine` is relative to whoever asked. */
+export interface ChatMessage {
+  id: string
+  mine: boolean
+  body: string
+  created_at: string
+}
+
+interface ChatSummary {
+  started_at: string
+  unread: number
+  last_body: string | null
+  last_at: string | null
+  last_mine: boolean | null
+}
+
+/** A Santa who wrote to me. Anonymous: only an opaque thread id. */
+export interface SantaThread extends ChatSummary {
+  thread_id: string
+}
+
+/** Someone I write to as their Santa. */
+export interface GrandchildThread extends ChatSummary {
+  grandchild_id: string
+  name: string
+}
+
+export interface MyChats {
+  santas: SantaThread[]
+  grandchildren: GrandchildThread[]
+}
+
 export interface ProfileInput {
   name: string
   note: string

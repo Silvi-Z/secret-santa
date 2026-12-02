@@ -12,6 +12,15 @@ There is **no online draw**. The site never stores or reveals who drew whom.
 
 People can't sign themselves up.
 
+### Santa ↔ grandchild chat
+
+On someone's wishlist page, a signed-in participant can write the first message to its owner as their **anonymous Secret Santa**. That person becomes their "grandchild".
+
+- **A Santa writes to only one person.** After the first message, the Santa can't write to anyone else. The database enforces this.
+- Once a chat exists, a **Messages** link (`/chat`) appears in the header with an unread badge. On that page, each person sees two chats: **My Santa** and **My grandchild**.
+- Only the two people in a chat can read it. The grandchild never sees who their Santa is. If more than one person writes to them, the chats are shown as "Santa 1", "Santa 2"…
+- Open chats refresh every few seconds.
+
 ## Try it without a database (demo mode)
 
 Set `VITE_DEMO=true` in `.env` and run `npm run dev`. The site fills with fake colleagues and stores everything in your browser.
@@ -54,6 +63,7 @@ Participants can change their own name, photo, note and gifts after signing in.
 - **Passwords:** PINs and the admin password are stored as bcrypt hashes. The tables holding them can't be read through the public API.
 - **Lockout:** after 5 wrong PINs, that participant is locked out for 10 minutes. After 5 wrong admin passwords, the admin page is locked for 15 minutes.
 - **Visibility:** anyone with the site's address can see names, notes and gift ideas, so share the address only inside the team.
+- **Chat:** messages live in tables the public API can't read. They are returned only to the Santa and the grandchild of that thread, after checking their session, and nothing sent to the grandchild contains the Santa's identity.
 
 ## Deploy on Vercel (from GitHub)
 
@@ -83,7 +93,7 @@ truncate participants cascade;
 ## Project structure
 
 ```
-supabase/schema.sql        tables, row-level security, RPC functions (participants + admin)
+supabase/schema.sql        tables, row-level security, RPC functions (participants, chat, admin)
 src/lib/                   API (Supabase + demo), session, validation, animation helpers
 src/components/            layout, cards, modals, decorations, garland, snowfall
 src/pages/                 Home, Participants, My Wishlist, View Wishlist, Admin

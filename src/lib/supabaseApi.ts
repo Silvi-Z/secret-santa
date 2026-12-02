@@ -1,6 +1,14 @@
 import { AppError, MESSAGES } from './errors'
 import { supabase } from './supabase'
-import type { ItemInput, Participant, ParticipantSummary, ProfileInput, WishlistItem } from './types'
+import type {
+  ChatMessage,
+  ItemInput,
+  MyChats,
+  Participant,
+  ParticipantSummary,
+  ProfileInput,
+  WishlistItem,
+} from './types'
 
 const PUBLIC_COLUMNS = 'id, name, note, created_at'
 
@@ -115,6 +123,30 @@ export function updateItem(token: string, id: string, item: ItemInput) {
 
 export function deleteItem(token: string, id: string) {
   return rpc<void>('delete_wishlist_item', { p_token: token, p_item: id })
+}
+
+// ---------- Santa ↔ grandchild chat (require a session token) ----------
+
+export function getMyChats(token: string) {
+  return rpc<MyChats>('my_chats', { p_token: token })
+}
+
+/** I am the Santa: my thread with this grandchild (empty until I write). */
+export function getSantaChat(token: string, grandchildId: string) {
+  return rpc<ChatMessage[]>('santa_chat', { p_token: token, p_grandchild: grandchildId })
+}
+
+export function sendAsSanta(token: string, grandchildId: string, body: string) {
+  return rpc<void>('santa_send_message', { p_token: token, p_grandchild: grandchildId, p_body: body.trim() })
+}
+
+/** I am the grandchild: a thread an anonymous Santa opened with me. */
+export function getGrandchildChat(token: string, threadId: string) {
+  return rpc<ChatMessage[]>('grandchild_chat', { p_token: token, p_thread: threadId })
+}
+
+export function sendAsGrandchild(token: string, threadId: string, body: string) {
+  return rpc<void>('grandchild_send_message', { p_token: token, p_thread: threadId, p_body: body.trim() })
 }
 
 // ---------- Admin (organizer) ----------

@@ -9,6 +9,7 @@ import { LoginForm } from '../components/LoginForm'
 import { Modal } from '../components/Modal'
 import { EmptyState, ErrorState, FormMessage, Loader } from '../components/States'
 import * as api from '../lib/api'
+import { useChats } from '../lib/chats'
 import { useSession, type Session } from '../lib/session'
 import { sparkleBurst } from '../lib/sparkle'
 import type { ItemInput, Participant, ProfileInput, WishlistItem } from '../lib/types'
@@ -199,6 +200,8 @@ function Editor({ session }: { session: Session }) {
           </div>
         </header>
 
+        <ChatsBanner />
+
         <NoteEditor participant={me} onSave={saveProfile} />
 
         <div className="section__sub">
@@ -309,6 +312,19 @@ function NoteEditor({ participant, onSave }: { participant: Participant; onSave:
         </button>
       </div>
     </form>
+  )
+}
+
+function ChatsBanner() {
+  const { hasChats, unread } = useChats()
+  if (!hasChats) return null
+  return (
+    <div className="banner banner--chat">
+      <span>{unread > 0 ? `🎅 Դու ունես ${unread} նոր նամակ` : '🎅 Քո Սանտայի և թոռնիկի հետ նամակները'}</span>
+      <Link to="/chat" className="btn btn--primary btn--sm">
+        Բացել նամակները
+      </Link>
+    </div>
   )
 }
 

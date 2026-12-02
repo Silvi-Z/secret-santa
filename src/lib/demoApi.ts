@@ -4,7 +4,17 @@
  * Every demo participant's PIN is 1234; the demo admin password is "admin".
  */
 import { AppError, MESSAGES } from './errors'
-import type { ItemInput, Participant, ParticipantSummary, ProfileInput, WishlistItem } from './types'
+import type {
+  ChatMessage,
+  GrandchildThread,
+  ItemInput,
+  MyChats,
+  Participant,
+  ParticipantSummary,
+  ProfileInput,
+  SantaThread,
+  WishlistItem,
+} from './types'
 
 const STORE_KEY = 'secret-santa-demo-db-v1'
 export const DEMO_PIN = '1234'
@@ -14,9 +24,29 @@ interface DemoParticipant extends Participant {
   pin: string
 }
 
+interface DemoThread {
+  id: string
+  santa_id: string
+  grandchild_id: string
+  santa_read_at: string
+  grandchild_read_at: string
+  created_at: string
+}
+
+interface DemoMessage {
+  id: string
+  thread_id: string
+  from_santa: boolean
+  body: string
+  created_at: string
+}
+
 interface DemoDB {
   participants: DemoParticipant[]
   items: WishlistItem[]
+  // Optional: databases saved before the chat existed don't have them.
+  threads?: DemoThread[]
+  messages?: DemoMessage[]
 }
 
 // ---------------------------------------------------------------------
@@ -85,7 +115,7 @@ const SEED: { name: string; note: string | null; items: SeedItem[] }[] = [
 ]
 
 function seed(): DemoDB {
-  const db: DemoDB = { participants: [], items: [] }
+  const db: DemoDB = { participants: [], items: [], threads: [], messages: [] }
   const base = Date.now() - 1000 * 60 * 60 * 24 * 5
   SEED.forEach((p, pi) => {
     const id = crypto.randomUUID()
@@ -108,6 +138,25 @@ function seed(): DemoDB {
         created_at: new Date(base + pi * 3_600_000 + ii * 60_000).toISOString(),
       })
     })
+  })
+  // A Santa (the 2nd person) has already written to the 1st one.
+  const [ani, davit] = db.participants
+  const at = new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString()
+  const threadId = crypto.randomUUID()
+  db.threads!.push({
+    id: threadId,
+    santa_id: davit.id,
+    grandchild_id: ani.id,
+    santa_read_at: at,
+    grandchild_read_at: new Date(0).toISOString(),
+    created_at: at,
+  })
+  db.messages!.push({
+    id: crypto.randomUUID(),
+    thread_id: threadId,
+    from_santa: true,
+    body: 'Հո-հո-հո՜ 🎅 Բարև, Անի։ Շարֆը բեժ լինի՞, թե՞ մոխրագույն։',
+    created_at: at,
   })
   return db
 }
@@ -261,6 +310,125 @@ export async function deleteItem(token: string, itemId: string) {
   save(db)
 }
 
+// ---------- Santa ↔ grandchild chat ----------
+
+function chatTables(db: DemoDB) {
+  db.threads ??= []
+  db.messages ??= []
+  return { threads: db.threads, messages: db.messages }
+}
+
+function chatJson(db: DemoDB, threadId: string, asSanta: boolean): ChatMessage[] {
+  return chatTables(db)
+    .messages.filter((m) => m.thread_id === threadId)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((m) => ({ id: m.id, mine: m.from_santa === asSanta, body: m.body, created_at: m.created_at }))
+}
+
+function chatInsert(db: DemoDB, thread: DemoThread, fromSanta: boolean, body: string) {
+  const text = body.trim()
+  if (text.length < 1 || text.length > 1000) throw new AppError(MESSAGES.INVALID_MESSAGE)
+  const { messages } = chatTables(db)
+  if (messages.filter((m) => m.thread_id === thread.id).length >= 500) throw new AppError(MESSAGES.CHAT_FULL)
+  const now = new Date().toISOString()
+  messages.push({ id: crypto.randomUUID(), thread_id: thread.id, from_santa: fromSanta, body: text, created_at: now })
+  if (fromSanta) thread.santa_read_at = now
+  else thread.grandchild_read_at = now
+  save(db)
+}
+
+function summary(db: DemoDB, t: DemoThread, asSanta: boolean) {
+  const msgs = chatTables(db).messages.filter((m) => m.thread_id === t.id)
+  const readAt = asSanta ? t.santa_read_at : t.grandchild_read_at
+  const last = msgs.reduce<DemoMessage | null>((a, m) => (!a || m.created_at > a.created_at ? m : a), null)
+  return {
+    started_at: t.created_at,
+    unread: msgs.filter((m) => m.from_santa !== asSanta && m.created_at > readAt).length,
+    last_body: last?.body ?? null,
+    last_at: last?.created_at ?? null,
+    last_mine: last ? last.from_santa === asSanta : null,
+  }
+}
+
+export async function getMyChats(token: string): Promise<MyChats> {
+  await delay(null, 150)
+  const me = auth(token)
+  const db = load()
+  const { threads } = chatTables(db)
+  const santas: SantaThread[] = threads
+    .filter((t) => t.grandchild_id === me)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((t) => ({ thread_id: t.id, ...summary(db, t, false) }))
+  const grandchildren: GrandchildThread[] = threads
+    .filter((t) => t.santa_id === me)
+    .map((t) => ({
+      grandchild_id: t.grandchild_id,
+      name: db.participants.find((p) => p.id === t.grandchild_id)?.name ?? '—',
+      ...summary(db, t, true),
+    }))
+    .sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? ''))
+  return { santas, grandchildren }
+}
+
+export async function getSantaChat(token: string, grandchildId: string) {
+  await delay(null, 150)
+  const me = auth(token)
+  const db = load()
+  const t = chatTables(db).threads.find((x) => x.santa_id === me && x.grandchild_id === grandchildId)
+  if (!t) return []
+  t.santa_read_at = new Date().toISOString()
+  save(db)
+  return chatJson(db, t.id, true)
+}
+
+export async function sendAsSanta(token: string, grandchildId: string, body: string) {
+  await delay(null)
+  const me = auth(token)
+  if (me === grandchildId) throw new AppError(MESSAGES.SELF_CHAT)
+  const db = load()
+  if (!db.participants.some((p) => p.id === grandchildId)) throw new AppError(MESSAGES.NOT_FOUND)
+  const { threads } = chatTables(db)
+  if (threads.some((x) => x.santa_id === me && x.grandchild_id !== grandchildId)) throw new AppError(MESSAGES.SANTA_TAKEN)
+  let t = threads.find((x) => x.santa_id === me && x.grandchild_id === grandchildId)
+  if (!t) {
+    if (!body.trim() || body.trim().length > 1000) throw new AppError(MESSAGES.INVALID_MESSAGE)
+    const now = new Date().toISOString()
+    t = {
+      id: crypto.randomUUID(),
+      santa_id: me,
+      grandchild_id: grandchildId,
+      santa_read_at: now,
+      grandchild_read_at: new Date(0).toISOString(),
+      created_at: now,
+    }
+    threads.push(t)
+  }
+  chatInsert(db, t, true, body)
+}
+
+function ownThread(db: DemoDB, me: string, threadId: string) {
+  const t = chatTables(db).threads.find((x) => x.id === threadId && x.grandchild_id === me)
+  if (!t) throw new AppError(MESSAGES.NO_SUCH_CHAT)
+  return t
+}
+
+export async function getGrandchildChat(token: string, threadId: string) {
+  await delay(null, 150)
+  const me = auth(token)
+  const db = load()
+  const t = ownThread(db, me, threadId)
+  t.grandchild_read_at = new Date().toISOString()
+  save(db)
+  return chatJson(db, t.id, false)
+}
+
+export async function sendAsGrandchild(token: string, threadId: string, body: string) {
+  await delay(null)
+  const me = auth(token)
+  const db = load()
+  chatInsert(db, ownThread(db, me, threadId), false, body)
+}
+
 // ---------- Admin (organizer) ----------
 
 const ADMIN_TOKEN = 'demo-admin'
@@ -311,5 +479,9 @@ export async function adminDeleteParticipant(token: string, participantId: strin
   if (!db.participants.some((p) => p.id === participantId)) throw new AppError(MESSAGES.NOT_FOUND)
   db.participants = db.participants.filter((p) => p.id !== participantId)
   db.items = db.items.filter((i) => i.participant_id !== participantId)
+  const { threads, messages } = chatTables(db)
+  const gone = new Set(threads.filter((t) => t.santa_id === participantId || t.grandchild_id === participantId).map((t) => t.id))
+  db.threads = threads.filter((t) => !gone.has(t.id))
+  db.messages = messages.filter((m) => !gone.has(m.thread_id))
   save(db)
 }

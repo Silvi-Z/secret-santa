@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useChats } from '../lib/chats'
 import { useSession } from '../lib/session'
 import { useRevealObserver } from '../lib/useReveal'
 import { Snowflake, Star } from './Decor'
@@ -18,6 +19,7 @@ export function Layout() {
   const { session } = useSession()
   const { pathname } = useLocation()
   const [scrolled, setScrolled] = useState(false)
+  const { unread, hasChats } = useChats()
 
   useRevealObserver()
 
@@ -49,6 +51,16 @@ export function Layout() {
             <NavLink to="/participants" className="nav__link nav__link--hide-sm">
               Մասնակիցներ
             </NavLink>
+            {session && hasChats && (
+              <NavLink to="/chat" className="nav__link nav__link--chat">
+                Նամակներ
+                {unread > 0 && (
+                  <span className="nav__badge" aria-label={`${unread} չկարդացված`}>
+                    {unread}
+                  </span>
+                )}
+              </NavLink>
+            )}
             <NavLink to="/me" className="btn btn--primary btn--sm">
               {session ? 'Իմ Wishlist-ը' : 'Մուտք'}
             </NavLink>
